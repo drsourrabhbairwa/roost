@@ -7,6 +7,7 @@ import { conversationKey, seal, open as openBox, pack, unpack, fingerprint, toHe
 import { pins } from "../keystore.js";
 import { Recorder, playVoice, stopVoice } from "../voice.js";
 import { openCamera } from "./camera.js";
+import { createEmojiPicker, isEmojiOnly } from "./emoji.js";
 import { newsFor, TOPICS, defaultTopic } from "../news.js";
 import { BUZZ, BUZZ_IDS, isBuzz, buzzMs, vibrate, stopVibrate, canVibrate } from "../buzz.js";
 
@@ -65,12 +66,15 @@ export function mountChat(root, ctx) {
   const input = h("textarea", { class: "field msg-in", rows: "1", placeholder: "Type a message", maxlength: "4000", enterkeyhint: "send", "aria-label": "Message" });
   const buzzK = key({ ic: "buzz", kind: "sun", round: true, small: true, cls: "buzz-key", title: "Send a buzz", onClick: openBuzz });
   const camK = key({ ic: "camera", kind: "cream", round: true, title: "Take a photo", onClick: takePhoto });
+  const emojiK = key({ ic: "smile", kind: "cream", round: true, small: true, cls: "emoji-key", title: "Emoji", onClick: () => setEmoji(!emoji.isOpen) });
+  emojiK.setAttribute("aria-expanded", "false");
+  const emoji = createEmojiPicker({ onPick: insertEmoji, getRecent: () => set.recentEmoji || [], setRecent: (r) => { set.recentEmoji = r; saveSet(); } });
   const act = key({ ic: "mic", kind: "sun", round: true, cls: "act", title: "Record voice note", onClick: onAct });
   const recBars = h("div", { class: "rec-bars", "aria-hidden": "true" }, Array.from({ length: 22 }, () => h("i")));
   const recTime = h("span", { class: "rec-time" }, "0:00");
   const recCancel = key({ ic: "x", kind: "cream", round: true, title: "Cancel recording", onClick: () => stopRec(false) });
   const recBar = h("div", { class: "rec" }, recCancel, h("span", { class: "rec-dot" }), recTime, recBars);
-  const deck = h("footer", { class: "deck" }, h("div", { class: "typing" }, camK, input), recBar, act);
+  const deck = h("footer", { class: "deck" }, h("div", { class: "typing" }, camK, emojiK, input), recBar, act);
   deck.dataset.mode = "text";
 
   const threadPane = h("main", { class: "pane thread", "aria-label": "Conversation" },
@@ -78,7 +82,7 @@ export function mountChat(root, ctx) {
       key({ ic: "back", kind: "cream", round: true, small: true, cls: "back", title: "Back to chats", onClick: backToList }),
       h("div", { class: "peer" }, peerAvatar, h("div", { class: "peer-text" }, peerName, h("span", { class: "sealed", html: `${icon("lock", 12)}<span>sealed</span>` }))),
       h("div", { class: "bar-keys" }, buzzK, key({ ic: "sliders", kind: "cream", round: true, small: true, title: "Chat options", onClick: openOptions }))),
-    banner, screen, deck);
+    banner, screen, emoji.el, deck);
 
   const idle = h("div", { class: "idle" }, h("div", { class: "idle-art", html: birdSprite("roost-idle", 96) }), h("p", { class: "idle-t" }, "Pick a chat, or find a handle."), h("p", { class: "idle-s" }, "Messages are sealed on your device and fade from the screen after a few minutes."));
 
@@ -221,7 +225,7 @@ export function mountChat(root, ctx) {
   }
 
   function leaveThread() {
-    stopVoice();
+    stopVoice(); setEmoji(false);
     for (const m of S.msgs) freeMsg(m);
     S.msgs = []; S.peekUntil = 0;
     stream.replaceChildren();
@@ -268,7 +272,7 @@ export function mountChat(root, ctx) {
 
   function buildEl(m, animate) {
     const bubble = h("div", { class: "bubble" });
-    if (m.kind === "text") bubble.append(h("p", { class: "txt" }, m.text));
+    if (m.kind === "text") bubble.append(h("p", { class: isEmojiOnly(m.text) ? "txt big" : "txt" }, m.text));
     else if (m.kind === "bad") bubble.append(h("p", { class: "txt dim" }, "Couldn't open this message."));
     else if (m.kind === "voice") bubble.append(voiceUI(m));
     else if (m.kind === "photo") bubble.append(photoUI(m));
@@ -399,7 +403,8 @@ export function mountChat(root, ctx) {
     else if (g.why === "knock") line(`Your first message goes out as a knock. ${p.username} has to reply before you can send more.`);
     const locked = g.locked;
     deck.classList.toggle("locked", locked);
-    input.disabled = locked; camK.disabled = locked; act.disabled = locked;
+    input.disabled = locked; camK.disabled = locked; emojiK.disabled = locked; act.disabled = locked;
+    if (locked) setEmoji(false);
     const noBuzz = locked || !!g.why;   // buzz only works once both of you have replied
     buzzK.disabled = noBuzz;
     buzzK.title = noBuzz ? "Buzz works once you've both replied" : "Send a buzz";
@@ -424,6 +429,24 @@ export function mountChat(root, ctx) {
     input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 110)}px`;
     setActMode(input.value.trim() ? "send" : "mic");
   });
+  // Emoji panel: slides in above the message box. On a phone the keyboard steps aside while it is open.
+  function setEmoji(on) {
+    const open = !!on && !gate().locked && !rec;
+    emoji.open(open);
+    emojiK.classList.toggle("on", open);
+    emojiK.setAttribute("aria-expanded", String(open));
+    if (open) {
+      if (matchMedia("(pointer:coarse)").matches) input.blur();
+      requestAnimationFrame(() => { stream.scrollTop = stream.scrollHeight; });
+    }
+  }
+  function insertEmoji(em) {
+    const a = input.selectionStart ?? input.value.length, b = input.selectionEnd ?? a;
+    if (input.value.length - (b - a) + em.length > input.maxLength) return;
+    input.setRangeText(em, a, b, "end");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  input.addEventListener("focus", () => { if (matchMedia("(pointer:coarse)").matches) setEmoji(false); });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && matchMedia("(pointer:fine)").matches) { e.preventDefault(); if (input.value.trim()) sendText(); }
   });
@@ -479,6 +502,7 @@ export function mountChat(root, ctx) {
         onLimit: () => stopRec(true),
       });
     } catch (e) { rec = null; return toast(e?.name === "NotAllowedError" ? "Microphone access is blocked. Allow it in your browser settings." : "No microphone available.", { kind: "error" }); }
+    setEmoji(false);
     deck.dataset.mode = "rec";
     paintAct("send"); act.setAttribute("aria-label", "Send voice note");
   }

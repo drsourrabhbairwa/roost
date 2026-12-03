@@ -145,6 +145,32 @@ await B.bringToFront();
 await B.waitForFunction(() => [...document.querySelectorAll(".msg.theirs .txt")].some((e) => e.textContent.includes("blue notebook")), null, { polling: 250, timeout: 8000 });
 check("free chat after the first reply", true);
 
+// ---------- emoji picker ----------
+await B.bringToFront();
+check("emoji button is in the composer", (await B.locator(".key.emoji-key").count()) === 1 && !(await B.isDisabled(".key.emoji-key")));
+await B.click(".key.emoji-key");
+await B.waitForSelector(".emoji:not([hidden]) .emoji-btn");
+check("emoji panel opens with categories", (await B.locator(".emoji-tab").count()) >= 5 && (await B.locator(".emoji-btn").count()) >= 24);
+await B.fill("textarea.msg-in", "thanks ");
+await B.click(".emoji-btn >> nth=0");
+const withEmoji = await B.inputValue("textarea.msg-in");
+check("tapping an emoji drops it into the message", withEmoji.startsWith("thanks ") && [...withEmoji].length > 7, withEmoji);
+await shot(B, "13-emoji-panel");
+await B.click(".emoji-tab >> nth=2");
+await B.fill("textarea.msg-in", "");
+await B.click(".emoji-btn >> nth=0");
+await B.click(".key.act");
+await B.waitForFunction(() => document.querySelector(".msg.mine .txt.big"), null, { polling: 250, timeout: 8000 });
+check("an emoji-only message is drawn large", true);
+await A.bringToFront();
+await A.waitForFunction(() => document.querySelector(".msg.theirs .txt.big"), null, { polling: 250, timeout: 8000 });
+check("the other person receives the emoji intact", ((await A.textContent(".msg.theirs .txt.big")) || "").trim().length > 0);
+await B.bringToFront();
+await B.click(".key.emoji-key");
+check("emoji panel closes again", (await B.locator(".emoji:not([hidden])").count()) === 0);
+const recents = await B.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("bd.set.")).map(([, v]) => JSON.parse(v).recentEmoji || []).flat().length);
+check("recent emoji are remembered on this device", recents >= 2, String(recents));
+
 // ---------- buzz (vibration nudge) ----------
 await A.bringToFront();
 check("buzz unlocks once the chat is open", !(await A.isDisabled(".key.buzz-key")));

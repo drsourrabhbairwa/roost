@@ -33,6 +33,7 @@ It is **not** a replacement for Signal. It has not been audited and it is missin
 - **Email code sign-in, bird names.** No password to leak. Everyone gets a random handle like `saffron-hoopoe-472`. That is the only name anyone sees.
 - **End-to-end encrypted.** Messages, voice notes and photos are sealed in your browser (ECDH P-256 + AES-256-GCM). The server stores ciphertext.
 - **Both sides must speak.** A stranger can send exactly one message. The chat opens only after you reply. The database enforces it, not just the app.
+- **Emoji.** A picker in the message box (faces, hands, hearts, birds, food, things, plus your recent ones). Emoji are plain text inside the sealed message, and a message that is only one to three emoji is drawn large. The recent list stays on your device.
 - **Buzz.** Call your friend to the chat with a vibration: a tap, a knock, a heartbeat, or a 20-second long buzz. They can tap anywhere to stop it. It works only in a chat you have both replied in, with a 30-second cooldown, so it cannot be used to pester a stranger. Phones that cannot vibrate from a web page (iPhone) get a screen shake and an alert instead.
 - **Invite a friend.** One tap shares the site link and your ID.
 - **Past messages hide.** Only the last 5 minutes show (you can change it). Older ones can be peeked at for 30 seconds with your passphrase.

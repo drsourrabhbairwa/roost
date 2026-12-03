@@ -21,7 +21,8 @@
   --ink: #2a2350;
   --ink-edge: #120e2c;
   --px: "Pixelify Sans", ui-monospace, monospace;
-  --term: "VT323", ui-monospace, monospace;
+  --term: "VT323", ui-monospace, monospace, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+  --emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 }
 
 /* ---------- space backdrop ---------- */
@@ -192,6 +193,7 @@ body[data-view="chat"]::before {
 .msg.theirs .bubble { background: rgba(255, 255, 255, .22); border-bottom-left-radius: 5px; }
 .txt { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 23px/1.08 var(--term); }
 .txt.dim { opacity: .7; }
+.txt.big { font-size: 44px; line-height: 1.12; }
 .time { margin-top: 5px; color: var(--lcd-dim); font: 400 17px/1 var(--term); }
 .msg.peeked .bubble { border-style: dashed; opacity: .78; }
 .msg.k-photo .bubble, .msg.k-voice .bubble { padding: 6px; }
@@ -232,6 +234,22 @@ body[data-view="chat"]::before {
 .rec-bars i { flex: none; width: 4px; height: calc(var(--l, .08) * 100%); min-height: 3px; border-radius: 1px; background: var(--lcd-ink); transition: height .08s linear; }
 .deck.locked .msg-in { opacity: .55; }
 .deck.locked .msg-in::placeholder { font-style: normal; }
+
+/* ---------- emoji picker ---------- */
+.key.emoji-key { flex: none; margin-bottom: 6px; }
+.key.emoji-key.on { --k: var(--sun); --k-edge: var(--sun-edge); }
+.emoji { display: flex; flex-direction: column; gap: 8px; margin: 10px 2px 0; padding: 8px; border-radius: 16px; background: var(--shell-lo); box-shadow: inset 0 3px 0 rgba(0, 0, 0, .25), 0 0 0 3px #1d1660; }
+.emoji[hidden] { display: none; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); align-content: start; gap: 2px; height: 182px; overflow-y: auto; overscroll-behavior: contain; }
+.emoji-btn { height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; font: 400 28px/1 var(--emoji); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.emoji-btn:hover { background: rgba(255, 255, 255, .12); }
+.emoji-btn:active { background: rgba(255, 200, 61, .35); transform: scale(.88); }
+.emoji-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.emoji-tabs::-webkit-scrollbar { display: none; }
+.emoji-tab { flex: none; min-width: 46px; height: 38px; padding: 0 8px; border: 0; border-radius: 12px; background: var(--cream); color: var(--ink); font: 400 20px/1 var(--emoji); box-shadow: 0 3px 0 var(--cream-edge); cursor: pointer; }
+.emoji-tab[aria-pressed="true"] { background: var(--sun); box-shadow: 0 3px 0 var(--sun-edge); transform: translateY(1px); }
+.roost .emoji :focus-visible { outline-color: var(--sun); }
+@media (max-width: 420px) { .deck, .typing { gap: 8px; } }
 
 /* ---------- retro window dialogs ---------- */
 dialog.win {
