@@ -12,6 +12,8 @@
 --   3. Knock limit: one account can start at most 20 new conversations per day.
 --   4. Retention: messages older than 180 days are invisible at once (RLS) and deleted
 --      daily (pg_cron).
+--   5. Buzz (a vibration nudge) works only in a chat that is already open for both people,
+--      at most one every 30 seconds and 20 per hour per person. It cannot be used to knock.
 -- =====================================================================================
 
 -- ---------- tables ----------
@@ -60,9 +62,11 @@ create table if not exists public.messages (
   recipient  uuid not null references auth.users (id) on delete cascade,
   iv         text not null check (char_length(iv) <= 64),
   ct         text not null check (char_length(ct) <= 900000),   -- ~650 KB; photos and 45 s voice fit
+  kind       text not null default 'msg' check (kind in ('msg', 'buzz')),
   created_at timestamptz not null default now(),
   check (sender <> recipient)
 );
+alter table public.messages add column if not exists kind text not null default 'msg' check (kind in ('msg', 'buzz'));
 create index if not exists messages_recipient_idx on public.messages (recipient, created_at desc);
 create index if not exists messages_sender_idx    on public.messages (sender, created_at desc);
 create index if not exists messages_pair_idx      on public.messages (sender, recipient, created_at desc);
@@ -137,6 +141,24 @@ begin
 
   select * into conv from public.conversations where user_lo = lo and user_hi = hi for update;
 
+  -- A buzz is only a nudge inside an open chat. It never starts a chat or counts as a reply.
+  if new.kind = 'buzz' then
+    if not found or conv.opened_at is null then
+      raise exception 'buzz_locked' using errcode = 'P0001';
+    end if;
+    if char_length(new.ct) > 4000
+       or exists (select 1 from public.messages m
+                   where m.sender = new.sender and m.recipient = new.recipient and m.kind = 'buzz'
+                     and m.created_at > now() - interval '30 seconds')
+       or (select count(*) from public.messages m
+            where m.sender = new.sender and m.recipient = new.recipient and m.kind = 'buzz'
+              and m.created_at > now() - interval '1 hour') >= 20 then
+      raise exception 'buzz_slow' using errcode = 'P0001';
+    end if;
+    update public.conversations set last_activity = now() where user_lo = lo and user_hi = hi;
+    return new;
+  end if;
+
   if not found then
     if (select count(*) from public.conversations c
          where c.first_sender = new.sender and c.created_at > now() - interval '1 day') >= 20 then
@@ -160,6 +182,9 @@ $$;
 drop trigger if exists messages_gate_trg on public.messages;
 create trigger messages_gate_trg before insert on public.messages
   for each row execute function public.messages_gate();
+
+-- Only the trigger should run this. Nobody needs to call it through the API.
+revoke execute on function public.messages_gate() from public, anon, authenticated;
 
 -- ---------- lookups that must not expose other people's rows ----------
 

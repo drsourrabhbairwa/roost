@@ -4,14 +4,14 @@ import { CONFIG } from "../../config.js";
 import { RoostError } from "../errors.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const COLS = "id,sender,recipient,iv,ct,created_at";
+const COLS = "id,sender,recipient,iv,ct,kind,created_at";
 
-const row = (r) => ({ id: Number(r.id), sender: r.sender, recipient: r.recipient, iv: r.iv, ct: r.ct, createdAt: r.created_at });
+const row = (r) => ({ id: Number(r.id), sender: r.sender, recipient: r.recipient, iv: r.iv, ct: r.ct, kind: r.kind || "msg", createdAt: r.created_at });
 const profile = (p) => (p ? { id: p.id, username: p.username, publicJwk: p.public_key, wrapped: p.wrapped_key } : null);
 
 function fail(error, fallback = "network") {
   const msg = String(error?.message || "").toLowerCase();
-  for (const code of ["awaiting_reply", "blocked", "knock_limit"]) if (msg.includes(code)) throw new RoostError(code);
+  for (const code of ["awaiting_reply", "blocked", "knock_limit", "buzz_locked", "buzz_slow"]) if (msg.includes(code)) throw new RoostError(code);
   if (error?.code === "23505") throw new RoostError(msg.includes("username") ? "username_taken" : "profile_exists");
   if (error?.status === 429 || msg.includes("rate limit") || msg.includes("too many") || msg.includes("only request this after")) {
     throw new RoostError("rate_limited");
@@ -142,9 +142,9 @@ export async function createSupabaseBackend() {
         const rows = checked(await sb.from("messages").select(COLS).gt("created_at", iso).order("created_at").limit(200)) || [];
         return rows.map(row);
       },
-      async send({ recipient, iv, ct }) {
+      async send({ recipient, iv, ct, kind = "msg" }) {
         const sender = await uid();
-        return row(checked(await sb.from("messages").insert({ sender, recipient, iv, ct }).select(COLS).single()));
+        return row(checked(await sb.from("messages").insert({ sender, recipient, iv, ct, kind }).select(COLS).single()));
       },
       async clearThread(peer) {
         const id = await uid();

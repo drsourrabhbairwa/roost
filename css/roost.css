@@ -166,7 +166,10 @@ body[data-view="chat"]::before {
 .list-empty { padding: 30px 18px 10px; text-align: center; }
 .list-empty .idle-s { margin: 6px auto 0; }
 .me-card { display: flex; align-items: center; gap: 10px; margin: 10px 6px 0; padding: 10px 12px; border: 2px dashed var(--lcd-ink); border-radius: 14px; font: 400 20px/1.1 var(--term); }
-.me-card b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 600 16px var(--px); }
+.me-card { flex-wrap: wrap; row-gap: 8px; }
+.me-card > span { flex: 1 1 100%; font-size: 17px; }
+.me-card b { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; font: 600 17px/1.2 var(--px); }
+.me-card .key { flex: 1 1 0; }
 
 /* ---------- thread ---------- */
 .banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-radius: 14px; background: #fff0b8; color: #3a2d00; box-shadow: 0 4px 0 #b99a2e; font: 400 20px/1.1 var(--term); }
@@ -311,6 +314,24 @@ dialog.win :focus-visible { outline: 3px solid var(--shell); outline-offset: 2px
 @media (max-height: 560px) and (orientation: landscape) { .cam-frame { width: min(100%, calc(100dvh - 120px)); } .cam { flex-direction: row; } }
 
 /* ---------- motion preferences ---------- */
+/* ---------- buzz ---------- */
+.key.buzz-key:not(:disabled) .ico { animation: buzzTease 3.2s steps(2) infinite 1s; }
+.support .opt-row { align-items: center; padding: 8px 0; border-top: 2px dashed rgba(29, 22, 96, .18); }
+.support small { font-weight: 400; word-break: break-all; }
+a.key { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.buzz-list { display: grid; gap: 12px; }
+.buzz-row { display: grid; grid-template-columns: 156px 1fr; align-items: center; gap: 14px; }
+.buzz-row .key { justify-content: flex-start; }
+.buzz-h { color: #5b537f; font-size: 14px; line-height: 1.3; }
+.buzz-msg { display: flex; align-items: center; gap: 9px; font: 400 22px/1 var(--term); }
+.buzz-msg .buzz-ic { display: grid; place-items: center; animation: buzzWiggle .22s steps(2) 5; }
+.msg.k-buzz .bubble { padding-block: 9px; }
+.buzz-stop { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 120; padding: 11px 18px; border-radius: 14px; background: var(--coral); color: #fff; font: 600 17px/1 var(--px); box-shadow: 0 4px 0 var(--coral-edge), 0 14px 30px -8px rgba(10, 14, 50, .55); animation: nfIn .2s ease-out; pointer-events: none; }
+.roost.shake { animation: roostShake .6s steps(2) 1; }
+@keyframes roostShake { 0%, 100% { transform: none; } 12% { transform: translate(-6px, 3px) rotate(-.6deg); } 25% { transform: translate(6px, -3px) rotate(.6deg); } 38% { transform: translate(-5px, -2px); } 52% { transform: translate(5px, 3px) rotate(-.4deg); } 66% { transform: translate(-3px, 2px); } 80% { transform: translate(3px, -2px); } }
+@keyframes buzzWiggle { 0% { transform: translateX(-2px) rotate(-6deg); } 100% { transform: translateX(2px) rotate(6deg); } }
+@keyframes buzzTease { 0%, 92% { transform: none; } 94% { transform: translateX(-2px); } 97% { transform: translateX(2px); } 100% { transform: none; } }
+
 @media (prefers-reduced-motion: reduce) {
   *:not(.fuse), *:not(.fuse)::before, *:not(.fuse)::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
   body[data-view="chat"]::before { animation: none; }

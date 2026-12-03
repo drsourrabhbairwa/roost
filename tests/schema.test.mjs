@@ -47,6 +47,51 @@ T("schema is re-runnable", async () => {
   await db.exec(sql);
 });
 
+const buzz = (db, from, to) =>
+  as(db, from, "insert into public.messages (sender, recipient, iv, ct, kind) values ($1,$2,'iv','ct','buzz')", [from, to]);
+
+T("buzz is refused until the chat is open, and never opens it", async () => {
+  const db = await boot();
+  await assert.rejects(buzz(db, A, B), /buzz_locked/);          // no chat yet
+  await send(db, A, B, "knock");
+  await assert.rejects(buzz(db, B, A), /buzz_locked/);          // B has not replied
+  await assert.rejects(buzz(db, A, B), /buzz_locked/);
+  const c = await as(db, A, "select count(*)::int n, count(opened_at)::int o from public.conversations");
+  assert.deepEqual(c.rows[0], { n: 1, o: 0 });                   // a buzz did not open the chat
+  await assert.rejects(send(db, A, B, "again"), /awaiting_reply/);
+});
+
+T("buzz works in an open chat, is rate limited, and respects blocks", async () => {
+  const db = await boot();
+  await send(db, A, B, "knock"); await send(db, B, A, "hi");
+  await buzz(db, A, B);
+  await assert.rejects(buzz(db, A, B), /buzz_slow/);             // 30 s cooldown
+  await buzz(db, B, A);                                          // the other direction is separate
+  await send(db, A, B, "plain messages are not limited by buzz");
+  await db.exec("update public.messages set created_at = now() - interval '5 minutes' where kind = 'buzz'");
+  await buzz(db, A, B);                                          // cooldown over
+  await as(db, B, "insert into public.blocks (blocker, blocked) values ($1,$2)", [B, A]);
+  await db.exec("update public.messages set created_at = now() - interval '5 minutes' where kind = 'buzz'");
+  await assert.rejects(buzz(db, A, B), /blocked/);
+});
+
+T("buzz is capped at 20 an hour per person and payloads stay small", async () => {
+  const db = await boot();
+  await send(db, A, B, "knock"); await send(db, B, A, "hi");
+  for (let i = 0; i < 20; i++) {
+    await buzz(db, A, B);
+    await db.exec("update public.messages set created_at = now() - interval '2 minutes' where kind = 'buzz' and created_at > now() - interval '1 minute'");
+  }
+  await assert.rejects(buzz(db, A, B), /buzz_slow/);
+  const big = "x".repeat(4001);
+  await assert.rejects(as(db, B, "insert into public.messages (sender, recipient, iv, ct, kind) values ($1,$2,'iv',$3,'buzz')", [B, A, big]), /buzz_slow/);
+});
+
+T("kind can only be msg or buzz", async () => {
+  const db = await boot();
+  await assert.rejects(as(db, A, "insert into public.messages (sender, recipient, iv, ct, kind) values ($1,$2,'iv','ct','zap')", [A, B]), /check/i);
+});
+
 T("first contact: one message, then locked until the other person replies", async () => {
   const db = await boot();
   await send(db, A, B, "knock");

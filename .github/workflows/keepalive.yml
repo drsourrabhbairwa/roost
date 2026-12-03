@@ -1,7 +1,7 @@
 name: Keep Supabase awake (optional)
 
 # Free Supabase projects pause after about a week without activity. This pings the API twice a week.
-# Needs two repository secrets: SUPABASE_URL and SUPABASE_ANON_KEY. Without them the job does nothing.
+# Needs SUPABASE_URL and SUPABASE_ANON_KEY as repository variables (or secrets). Without them the job does nothing.
 # GitHub turns off scheduled workflows in a public repo after 60 days without commits; re-enable it in the Actions tab.
 on:
   schedule:
@@ -14,8 +14,8 @@ jobs:
     steps:
       - name: Ping
         env:
-          URL: ${{ secrets.SUPABASE_URL }}
-          KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          KEY: ${{ vars.SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}
         run: |
           if [ -z "$URL" ] || [ -z "$KEY" ]; then echo "No secrets set, skipping."; exit 0; fi
           curl --fail --silent --show-error --max-time 20 "$URL/auth/v1/health" -H "apikey: $KEY" -o /dev/null

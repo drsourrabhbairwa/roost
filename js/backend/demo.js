@@ -160,12 +160,18 @@ export function createDemoBackend() {
         const id = me(); const t = Date.parse(iso);
         return load().messages.filter((m) => (m.sender === id || m.recipient === id) && Date.parse(m.createdAt) > t);
       },
-      async send({ recipient, iv, ct }) {
+      async send({ recipient, iv, ct, kind = "msg" }) {
         const db = load(); const id = me();
         if (db.blocks.some((b) => b.blocker === recipient && b.blocked === id)) throw new RoostError("blocked");
         const k = pairKey(id, recipient);
         let c = db.conversations[k];
-        if (!c) {
+        if (kind === "buzz") {
+          // Same rules as the database: open chats only, 30 s apart, 20 an hour.
+          if (!c || !c.openedAt) throw new RoostError("buzz_locked");
+          const mine = db.messages.filter((m) => m.kind === "buzz" && m.sender === id && m.recipient === recipient);
+          if (ct.length > 4000 || mine.some((m) => Date.now() - Date.parse(m.createdAt) < 30_000) || mine.filter((m) => Date.now() - Date.parse(m.createdAt) < 3_600_000).length >= 20) throw new RoostError("buzz_slow");
+          c.lastActivity = now();
+        } else if (!c) {
           const today = Object.values(db.conversations).filter((x) => x.firstSender === id && Date.now() - Date.parse(x.createdAt) < 86_400_000).length;
           if (today >= 20) throw new RoostError("knock_limit");
           const [lo, hi] = id < recipient ? [id, recipient] : [recipient, id];
@@ -174,7 +180,7 @@ export function createDemoBackend() {
           if (c.firstSender === id) throw new RoostError("awaiting_reply");
           c.openedAt = now(); c.lastActivity = now();
         } else c.lastActivity = now();
-        const row = { id: ++db.seq, sender: id, recipient, iv, ct, createdAt: now() };
+        const row = { id: ++db.seq, sender: id, recipient, iv, ct, kind: kind === "buzz" ? "buzz" : "msg", createdAt: now() };
         db.messages.push(row);
         save(db);
         channel?.postMessage({ type: "row", row });

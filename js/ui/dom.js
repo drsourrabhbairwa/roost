@@ -35,6 +35,7 @@ const P = {
   flip: '<path d="M4.5 10a8 8 0 0 1 13.6-3.5L20 8.5M19.5 14a8 8 0 0 1-13.6 3.5L4 15.5"/><path d="M20 4v4.5h-4.5M4 20v-4.5h4.5"/>',
   play: '<path d="M8 5.5v13l10.5-6.5L8 5.5Z" fill="currentColor"/>',
   pause: '<rect x="7" y="5.5" width="3.4" height="13" rx="1" fill="currentColor"/><rect x="13.6" y="5.5" width="3.4" height="13" rx="1" fill="currentColor"/>',
+  buzz: '<rect x="8.5" y="3.5" width="7" height="17" rx="2"/><path d="M4.8 8.5v7M19.2 8.5v7M2 10.5v3M22 10.5v3"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   shuffle: '<path d="M3.5 7h3.2c3.8 0 4.6 10 8.6 10H20M3.5 17h3.2c1.6 0 2.6-1.6 3.4-3.2M20 7h-4.7c-1.5 0-2.5 1.3-3.2 2.6"/><path d="m18 4.5 2.5 2.5L18 9.5M18 14.5l2.5 2.5-2.5 2.5"/>',

@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Roost social preview</title>
+<style>
+  @font-face { font-family: "Pixelify"; src: url("../assets/fonts/pixelify-sans-latin-600-normal.woff2"); font-weight: 600; }
+  @font-face { font-family: "Inter"; src: url("../assets/fonts/inter-latin-500-normal.woff2"); font-weight: 500; }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1280px; height: 640px; overflow: hidden; background: #171046; color: #f4efe0; font-family: Inter, system-ui, sans-serif; position: relative; }
+  .glow { position: absolute; right: -180px; top: -220px; width: 760px; height: 760px; border-radius: 50%; background: radial-gradient(closest-side, rgba(110, 90, 255, .42), transparent); }
+  .copy { position: absolute; left: 76px; top: 148px; width: 520px; }
+  h1 { font: 600 150px/0.92 Pixelify, monospace; letter-spacing: -2px; color: #f4efe0; }
+  .tag { margin-top: 30px; font-size: 38px; line-height: 1.22; font-weight: 500; color: #f4efe0; }
+  .sub { margin-top: 22px; font-size: 24px; line-height: 1.4; color: #b9b0e8; }
+  .shot { position: absolute; left: 650px; top: 78px; width: 780px; border-radius: 26px; box-shadow: 0 40px 80px -20px rgba(0, 0, 0, .6), 0 0 0 2px rgba(255, 255, 255, .08); }
+</style>
+<div class="glow"></div>
+<div class="copy">
+  <h1>Roost</h1>
+  <p class="tag">A private chat that looks like a CRM.</p>
+  <p class="sub">End-to-end encrypted. Free to run on GitHub Pages and Supabase.</p>
+</div>
+<img class="shot" src="../docs/img/chat-desktop.png" alt="">

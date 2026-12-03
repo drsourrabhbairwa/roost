@@ -32,10 +32,13 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome",
   args: ["--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"],
 });
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ["camera", "microphone"] });
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ["camera", "microphone", "clipboard-read", "clipboard-write"] });
 await ctx.addInitScript(() => {
   // test hook: remember the bytes of every canvas-encoded photo so we can inspect them
   window.__shots = [];
+  // test hook: headless Chrome has no motor, so record what the app asks the phone to do
+  window.__vib = [];
+  navigator.vibrate = (p) => { window.__vib.push(p); return true; };
   const orig = HTMLCanvasElement.prototype.toBlob;
   HTMLCanvasElement.prototype.toBlob = function (cb, type, q) { return orig.call(this, (blob) => { if (blob) blob.arrayBuffer().then((buf) => window.__shots.push(new Uint8Array(buf))); cb(blob); }, type, q); };
 });
@@ -79,7 +82,14 @@ const handleB = await signUp(B, "ben@example.com", "b");
 const birdy = /^[a-z]+-[a-z]+-\d{3}$/;
 check("each person gets a random bird handle", birdy.test(handleA) && birdy.test(handleB) && handleA !== handleB, `${handleA} / ${handleB}`);
 check("tab title never changes", (await A.title()) === "Brightdesk CRM" && (await B.title()) === "Brightdesk CRM");
+await A.waitForSelector(".roost .me-card");
+await sleep(1200);                      // let the power-on animation finish before the screenshot
 await shot(A, "01-chat-empty");
+await A.setViewportSize({ width: 390, height: 844 });
+await sleep(300);
+await shot(A, "01b-chat-empty-mobile");
+await A.setViewportSize({ width: 1440, height: 900 });
+await sleep(200);
 
 // ---------- reply gate ----------
 await A.fill(".finder input.field", handleB);
@@ -99,6 +109,7 @@ check("first message is delivered", (await A.textContent(".msg.mine .txt")).incl
 await sleep(300);
 check("composer locks until the other person replies", await A.isDisabled("textarea.msg-in"));
 check("waiting banner shown", /waiting for/i.test(await A.textContent(".banner")));
+check("buzz is locked until you have both replied", await A.isDisabled(".key.buzz-key"));
 await shot(A, "a-waiting");
 
 // B gets a news-style alert, nothing that identifies the sender or the text
@@ -133,6 +144,62 @@ await A.press("textarea.msg-in", "Enter");
 await B.bringToFront();
 await B.waitForFunction(() => [...document.querySelectorAll(".msg.theirs .txt")].some((e) => e.textContent.includes("blue notebook")), null, { polling: 250, timeout: 8000 });
 check("free chat after the first reply", true);
+
+// ---------- buzz (vibration nudge) ----------
+await A.bringToFront();
+check("buzz unlocks once the chat is open", !(await A.isDisabled(".key.buzz-key")));
+await A.click(".key.buzz-key");
+await A.waitForSelector("dialog.win[open] .buzz-row");
+check("buzz menu offers four patterns incl. a 20 s long buzz", (await A.locator("dialog.win[open] .buzz-row").count()) === 4 && /20 seconds/i.test(await A.textContent("dialog.win[open]")));
+await shot(A, "14-buzz-menu");
+await A.click("dialog.win[open] .key:has-text('Long buzz')");
+await A.waitForSelector(".msg.mine.k-buzz");
+check("buzz shows in your own thread", /You buzzed · Long buzz/.test(await A.textContent(".msg.mine.k-buzz")));
+await B.bringToFront();
+await B.waitForFunction(() => window.__vib.length > 0, null, { polling: 250, timeout: 8000 });
+const vib = await B.evaluate(() => window.__vib[0]);
+check("friend's phone is asked to vibrate for about 20 s", Array.isArray(vib) && vib.reduce((a, b) => a + b, 0) >= 19000 && vib.reduce((a, b) => a + b, 0) <= 20500 && Math.max(...vib) <= 10000, JSON.stringify(vib));
+await B.waitForSelector(".buzz-stop");
+check("receiver sees a stop hint", /tap anywhere to stop/i.test(await B.textContent(".buzz-stop")));
+check("receiver's thread shows the buzz", /Buzz · Long buzz/.test(await B.textContent(".msg.theirs.k-buzz")));
+await shot(B, "15-buzz-received");
+await B.mouse.click(700, 450);
+await B.waitForFunction(() => window.__vib.at(-1) === 0, null, { polling: 100, timeout: 3000 });
+check("tapping anywhere stops the vibration", (await B.locator(".buzz-stop").count()) === 0);
+await A.bringToFront();
+await A.click(".key.buzz-key");
+await sleep(400);
+check("a second buzz right away is refused (30 s cooldown)", (await A.locator(".msg.mine.k-buzz").count()) === 1 && (await A.locator("dialog.win[open]").count()) === 0);
+const stored2 = await A.evaluate(() => localStorage.getItem("bd.demo.db") || "");
+check("server cannot see which buzz pattern was sent", !stored2.includes('"p":"long"') && !stored2.includes("Long buzz"));
+
+// ---------- invite a friend + optional donation screen ----------
+await A.bringToFront();
+await A.click("button[aria-label='Settings']");
+await A.waitForSelector("dialog.win[open]");
+check("no donation screen until donate links are configured", !(await A.textContent("dialog.win[open]")).includes("Support Roost"));
+await A.click("dialog.win[open] .key:has-text('Invite a friend')");
+await sleep(400);
+const invite = await A.evaluate(() => navigator.clipboard.readText());
+check("invite text has the site link and your ID, nothing else private", invite.includes(handleA) && /^Open https?:\/\//.test(invite) && !invite.includes("example.com"), invite);
+await A.keyboard.press("Escape");
+await sleep(300);
+const C = await ctx.newPage(); watch(C, "C");
+await C.route("**/config.js", async (route) => {
+  const body = (await (await route.fetch()).text()).replace('upi: ""', 'upi: "sourabh@okbank"').replace('kofi: ""', 'kofi: "https://ko-fi.com/roosttest"').replace('sponsors: ""', 'sponsors: "javascript:alert(1)"');
+  await route.fulfill({ contentType: "text/javascript", body });
+});
+await signUp(C, "cara@example.com", "c");
+await C.click("button[aria-label='Settings']");
+await C.click("dialog.win[open] .key:has-text('Support Roost')");
+await C.waitForSelector("dialog.win[open] .support");
+const supportText = await C.textContent("dialog.win[open] .support");
+const hrefs = await C.$$eval("dialog.win[open] .support a", (as) => as.map((a) => a.getAttribute("href")));
+check("donation screen shows UPI and Ko-fi when configured", supportText.includes("sourabh@okbank") && supportText.includes("ko-fi.com/roosttest"));
+check("donation links are https or upi only, and open safely", hrefs.length === 2 && hrefs.every((u) => u.startsWith("https://") || u.startsWith("upi://")) && !hrefs.some((u) => u.startsWith("javascript")), hrefs.join(" "));
+await shot(C, "16-support");
+await C.close();
+await A.bringToFront();
 
 // ---------- voice note ----------
 await A.bringToFront();

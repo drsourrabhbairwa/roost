@@ -10,7 +10,7 @@ Roost is a hobby-grade, open-source messenger. It uses standard browser cryptogr
 | Your bird handle | Yes |
 | Your public key | Yes |
 | Your private key, **wrapped with your passphrase** | Yes, but unreadable without the passphrase |
-| Who messaged whom, when, and how large the message was | Yes |
+| Who messaged whom, when, how large the message was, and whether it was a buzz or an ordinary message | Yes |
 | Message, voice note and photo contents | **No.** Ciphertext only |
 
 The server never receives your passphrase or your unwrapped private key.
@@ -27,6 +27,7 @@ The server never receives your passphrase or your unwrapped private key.
 ## What Roost protects against
 
 - A curious database admin, a leaked database backup, or a network observer reading your messages, photos or voice notes.
+- Buzz abuse. A buzz is refused unless the chat is already open for both people, at most one every 30 seconds and 20 an hour per person, and the database enforces it. Your phone also ignores a second buzz from the same person within 10 seconds, only vibrates for one of four fixed patterns (so a modified client cannot make it buzz for longer than 20 seconds), and any touch stops a long one. You can switch vibration off in Settings. Only the pattern name is sent, encrypted; the server sees that it was a buzz, not which one.
 - Strangers flooding you. The database refuses a second message from someone you have not replied to, and refuses all messages from someone you blocked. One account can open at most 20 new chats per day.
 - Someone glancing at your screen. Old messages leave the screen after 5 minutes (you choose), a cover screen replaces the chat on Esc twice, and the tab title and icon look like a CRM.
 - Directory scraping. Handles are found by exact match only. There is no search or list of users, and you only ever receive the profiles of people you have a relationship with.
@@ -43,6 +44,7 @@ The server never receives your passphrase or your unwrapped private key.
 - **Metadata.** The operator can see who talks to whom, when, and how much. Your email address is tied to your handle in the database.
 - **A malicious or hacked host.** A web app is delivered fresh on every visit. Whoever controls the site can ship different JavaScript. Host your own copy, keep the repository private to editors you trust, and review changes.
 - **Server-side abuse of the reply rule by the operator.** Row-level security and the trigger are enforced by Postgres. Anyone with the service role key bypasses them.
+- **Buzz and notifications reaching a closed app.** Vibration needs Roost open or in a background tab, on a browser that supports it (Android Chrome and Firefox; iPhones cannot vibrate from a web page).
 - **Closed-app notifications.** Alerts are generated on your device, so they only fire while Roost is open or in a background tab. This is a limit of the design, not a privacy feature: real push would route through a push service.
 - **Anonymity.** Roost hides content and, partly, appearances. It does not hide your IP address from the host, or your email address from the operator.
 

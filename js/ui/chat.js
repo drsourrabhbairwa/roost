@@ -8,6 +8,7 @@ import { pins } from "../keystore.js";
 import { Recorder, playVoice, stopVoice } from "../voice.js";
 import { openCamera } from "./camera.js";
 import { newsFor, TOPICS, defaultTopic } from "../news.js";
+import { BUZZ, BUZZ_IDS, isBuzz, buzzMs, vibrate, stopVibrate, canVibrate } from "../buzz.js";
 
 const OK_AUDIO = new Set(["audio/webm", "audio/mp4", "audio/ogg"]);
 const VANISH_CHOICES = [[60_000, "1 minute"], [300_000, "5 minutes"], [900_000, "15 minutes"], [3_600_000, "1 hour"], [0, "Never"]];
@@ -24,7 +25,7 @@ export function mountChat(root, ctx) {
   const setKey = `bd.set.${me}`;
   const seenKey = `bd.seen.${me}`;
   const read = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || "{}") }; } catch { return d; } };
-  const set = read(setKey, { vanishMs: CONFIG.defaultVanishSeconds * 1000, peekPass: true, autoCover: false, alerts: false, topics: {} });
+  const set = read(setKey, { vanishMs: CONFIG.defaultVanishSeconds * 1000, peekPass: true, autoCover: false, alerts: false, buzz: true, topics: {} });
   const seen = read(seenKey, {});
   const saveSet = () => localStorage.setItem(setKey, JSON.stringify(set));
   const saveSeen = () => localStorage.setItem(seenKey, JSON.stringify(seen));
@@ -34,7 +35,7 @@ export function mountChat(root, ctx) {
     peers: new Map(), keys: new Map(), convs: new Map(), heads: new Map(),
     blocked: new Set(), contacts: new Set(), processed: new Set(),
     open: null, msgs: [], peekUntil: 0, accepted: new Set(), hidden: false,
-    lastPoll: null, username: profile.username,
+    lastPoll: null, lastBuzz: {}, buzzUntil: 0, username: profile.username,
   };
 
   // ---------- skeleton ----------
@@ -62,6 +63,7 @@ export function mountChat(root, ctx) {
   const screen = h("div", { class: "lcd screen" }, chip, stream, emptyNote);
 
   const input = h("textarea", { class: "field msg-in", rows: "1", placeholder: "Type a message", maxlength: "4000", enterkeyhint: "send", "aria-label": "Message" });
+  const buzzK = key({ ic: "buzz", kind: "sun", round: true, small: true, cls: "buzz-key", title: "Send a buzz", onClick: openBuzz });
   const camK = key({ ic: "camera", kind: "cream", round: true, title: "Take a photo", onClick: takePhoto });
   const act = key({ ic: "mic", kind: "sun", round: true, cls: "act", title: "Record voice note", onClick: onAct });
   const recBars = h("div", { class: "rec-bars", "aria-hidden": "true" }, Array.from({ length: 22 }, () => h("i")));
@@ -75,7 +77,7 @@ export function mountChat(root, ctx) {
     h("header", { class: "bar" },
       key({ ic: "back", kind: "cream", round: true, small: true, cls: "back", title: "Back to chats", onClick: backToList }),
       h("div", { class: "peer" }, peerAvatar, h("div", { class: "peer-text" }, peerName, h("span", { class: "sealed", html: `${icon("lock", 12)}<span>sealed</span>` }))),
-      h("div", { class: "bar-keys" }, key({ ic: "sliders", kind: "cream", round: true, small: true, title: "Chat options", onClick: openOptions }))),
+      h("div", { class: "bar-keys" }, buzzK, key({ ic: "sliders", kind: "cream", round: true, small: true, title: "Chat options", onClick: openOptions }))),
     banner, screen, deck);
 
   const idle = h("div", { class: "idle" }, h("div", { class: "idle-art", html: birdSprite("roost-idle", 96) }), h("p", { class: "idle-t" }, "Pick a chat, or find a handle."), h("p", { class: "idle-s" }, "Messages are sealed on your device and fade from the screen after a few minutes."));
@@ -129,7 +131,7 @@ export function mountChat(root, ctx) {
     listEl.replaceChildren();
     if (!ids.length) {
       listEl.append(h("li", { class: "list-empty" }, h("p", { class: "idle-t" }, "No chats yet."), h("p", { class: "idle-s" }, "Share your ID with the person you want to reach, or type theirs above.")),
-        h("li", { class: "me-card" }, h("span", {}, "Your ID"), h("b", {}, S.username), key({ label: "Copy", kind: "cream", small: true, onClick: copyHandle })));
+        h("li", { class: "me-card" }, h("span", {}, "Your ID"), h("b", {}, S.username), key({ label: "Copy", kind: "cream", small: true, onClick: copyHandle }), key({ label: "Invite", kind: "sun", small: true, onClick: inviteFriend })));
       return;
     }
     for (const id of ids) {
@@ -144,6 +146,37 @@ export function mountChat(root, ctx) {
       listEl.append(h("li", {}, h("button", { type: "button", class: `convo ${unread || request ? "unread" : ""} ${S.open === id ? "on" : ""}`, onclick: () => openThread(id) },
         avatar(p.username, 40), h("span", { class: "convo-text" }, h("span", { class: "convo-name" }, p.username), h("span", { class: "convo-sub" }, sub)), unread || request ? h("span", { class: "dot", "aria-label": "unread" }) : null)));
     }
+  }
+
+  async function inviteFriend() {
+    const text = `Open ${location.origin}${location.pathname} and look me up. My ID: ${S.username}`;
+    try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e?.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(text); toast("Invite copied. Send it to your friend."); } catch { toast(text); }
+  }
+
+  // Donation links come from config.js. Only well-formed ones are shown.
+  function supportItems() {
+    const d = CONFIG.donate || {}, out = [];
+    if (/^[\w.-]{2,}@[a-z][\w.-]{1,}$/i.test(d.upi || "")) out.push({ label: "UPI", text: d.upi, href: `upi://pay?pa=${encodeURIComponent(d.upi)}&pn=Roost&cu=INR`, copy: d.upi });
+    for (const [label, url] of [["Ko-fi", d.kofi], ["Buy Me a Coffee", d.buyMeACoffee], ["GitHub Sponsors", d.sponsors]]) {
+      if (typeof url === "string" && /^https:\/\/[^\s]+$/.test(url)) out.push({ label, text: url.replace(/^https:\/\//, ""), href: url });
+    }
+    return out;
+  }
+
+  function openSupport() {
+    const items = supportItems();
+    openDialog({
+      title: "Support Roost",
+      body: h("div", { class: "opts support" },
+        h("p", { class: "opt-note" }, CONFIG.donate?.note || "Roost is free and has no ads."),
+        ...items.map((it) => h("div", { class: "opt-row" },
+          h("span", {}, h("b", {}, it.label), h("br"), h("small", { class: "dim" }, it.text)),
+          h("span", { class: "opt-keys" },
+            it.copy ? key({ label: "Copy", kind: "cream", small: true, onClick: async () => { try { await navigator.clipboard.writeText(it.copy); toast("UPI ID copied."); } catch { toast(it.copy); } } }) : null,
+            h("a", { class: "key sun small", href: it.href, target: "_blank", rel: "noopener noreferrer" }, h("span", { class: "key-label" }, it.copy ? "Pay" : "Open"))))),
+        h("p", { class: "opt-note" }, "Thank you. Nothing is required, and nothing changes if you don't.")),
+    });
   }
 
   async function copyHandle() {
@@ -214,6 +247,7 @@ export function mountChat(root, ctx) {
       const { meta, body } = unpack(await openBox(k, { iv: row.iv, ct: row.ct }, row.sender, row.recipient));
       if (meta.t === "text" && typeof meta.b === "string") return { ...base, kind: "text", text: meta.b.slice(0, 4000) };
       if (meta.t === "voice" && OK_AUDIO.has(meta.mime)) return { ...base, kind: "voice", dur: Math.min(+meta.dur || 1, 120), url: URL.createObjectURL(new Blob([body], { type: meta.mime })) };
+      if (meta.t === "buzz" && isBuzz(meta.p)) return { ...base, kind: "buzz", p: meta.p };
       if (meta.t === "photo" && meta.mime === "image/jpeg") return { ...base, kind: "photo", w: +meta.w || 0, h: +meta.h || 0, url: URL.createObjectURL(new Blob([body], { type: "image/jpeg" })) };
     } catch { /* fall through */ }
     return { ...base, kind: "bad" };
@@ -238,6 +272,7 @@ export function mountChat(root, ctx) {
     else if (m.kind === "bad") bubble.append(h("p", { class: "txt dim" }, "Couldn't open this message."));
     else if (m.kind === "voice") bubble.append(voiceUI(m));
     else if (m.kind === "photo") bubble.append(photoUI(m));
+    else if (m.kind === "buzz") bubble.append(h("div", { class: "buzz-msg" }, h("span", { class: "buzz-ic", html: icon("buzz", 20) }), h("span", {}, `${m.mine ? "You buzzed" : "Buzz"} · ${BUZZ[m.p].label}`)));
     const time = m.peek || Date.now() - m.at > 12 * 3600_000 ? new Date(m.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : fmtClock(m.at);
     const el = h("div", { class: `msg ${m.mine ? "mine" : "theirs"} k-${m.kind} ${m.peek ? "peeked" : ""} ${animate ? "pop" : ""}`.trim() }, bubble, h("span", { class: "time" }, time));
     if (m.expiresAt) {
@@ -365,6 +400,9 @@ export function mountChat(root, ctx) {
     const locked = g.locked;
     deck.classList.toggle("locked", locked);
     input.disabled = locked; camK.disabled = locked; act.disabled = locked;
+    const noBuzz = locked || !!g.why;   // buzz only works once both of you have replied
+    buzzK.disabled = noBuzz;
+    buzzK.title = noBuzz ? "Buzz works once you've both replied" : "Send a buzz";
     input.placeholder = locked ? "Chat is locked" : "Type a message";
   }
 
@@ -395,12 +433,12 @@ export function mountChat(root, ctx) {
     if (actMode === "send") sendText(); else startRec();
   }
 
-  async function sendBytes(bytes, local) {
+  async function sendBytes(bytes, local, kind = "msg") {
     const id = S.open;
     const k = await keyFor(id);
     const sealed = await seal(k, bytes, me, id);
     let row;
-    try { row = await backend.messages.send({ recipient: id, ...sealed }); }
+    try { row = await backend.messages.send({ recipient: id, ...sealed, kind }); }
     catch (e) { explainSendError(e); throw e; }
     S.processed.add(row.id);
     const m = { ...local, id: row.id, mine: true, at: Date.parse(row.createdAt), peerId: id };
@@ -413,7 +451,7 @@ export function mountChat(root, ctx) {
 
   function explainSendError(e) {
     const p = S.peers.get(S.open);
-    const text = { awaiting_reply: `Waiting for ${p?.username} to reply first.`, blocked: "This message couldn't be delivered.", knock_limit: "You've reached today's limit for starting new chats. Try again tomorrow." }[e.code] || "Couldn't send. Check your connection.";
+    const text = { awaiting_reply: `Waiting for ${p?.username} to reply first.`, blocked: "This message couldn't be delivered.", knock_limit: "You've reached today's limit for starting new chats. Try again tomorrow.", buzz_locked: "Buzz works once you've both replied.", buzz_slow: "Easy. You can buzz again in a few seconds." }[e.code] || "Couldn't send. Check your connection.";
     toast(text, { kind: "error" });
     S.convs = new Map(); backend.conversations.list().then((c) => { S.convs = new Map(c.map((x) => [x.peer, x])); updateBanner(); });
   }
@@ -467,6 +505,49 @@ export function mountChat(root, ctx) {
     try { await sendBytes(pack({ t: "photo", mime: "image/jpeg", w: shot.w, h: shot.h }, body), { kind: "photo", w: shot.w, h: shot.h, url: URL.createObjectURL(shot.blob) }); } catch { /* toast shown */ }
   }
 
+  // ---------- buzz ----------
+  function openBuzz() {
+    const id = S.open, g = gate();
+    if (!id || g.locked || g.why) return toast("Buzz works once you've both replied.");
+    if (Date.now() < S.buzzUntil) return toast("Easy. You can buzz again in a few seconds.");
+    const p = S.peers.get(id);
+    const rows = BUZZ_IDS.map((b) => h("div", { class: "buzz-row" },
+      key({ label: BUZZ[b].label, ic: "buzz", kind: b === "long" ? "coral" : "sun", onClick: () => { dlg.close(); sendBuzz(b); } }),
+      h("span", { class: "buzz-h" }, BUZZ[b].hint)));
+    const dlg = openDialog({
+      title: `Buzz ${p.username}`,
+      body: h("div", { class: "buzz-list" }, ...rows,
+        h("p", { class: "opt-note" }, "Their phone vibrates if Roost is open on it (Android). iPhones can't vibrate from a web page, so they see a shake and an alert. You can send one every 30 seconds.")),
+    });
+  }
+
+  async function sendBuzz(b) {
+    if (!isBuzz(b) || gate().locked || gate().why) return;
+    S.buzzUntil = Date.now() + 30_000;
+    try { await sendBytes(pack({ t: "buzz", p: b }), { kind: "buzz", p: b }, "buzz"); }
+    catch (e) { S.buzzUntil = 0; /* toast shown */ }
+  }
+
+  let stopBuzz = null;
+  function receiveBuzz(m) {
+    if (set.buzz === false) return;
+    const t = Date.now();
+    if (t - (S.lastBuzz[m.peerId] || 0) < 10_000) return;        // ignore a flood
+    S.lastBuzz[m.peerId] = t;
+    if (!S.hidden) { roostEl.classList.remove("shake"); void roostEl.offsetWidth; roostEl.classList.add("shake"); setTimeout(() => roostEl.classList.remove("shake"), 700); }
+    stopBuzz?.();
+    if (!vibrate(m.p) || buzzMs(m.p) < 5000) return;
+    // A long buzz can be stopped by touching the screen anywhere.
+    const bar = S.hidden ? null : h("div", { class: "buzz-stop", role: "status" }, "Buzzing · tap anywhere to stop");
+    if (bar) document.body.append(bar);
+    const done = () => { clearTimeout(timer); document.removeEventListener("pointerdown", stop, true); document.removeEventListener("keydown", stop, true); bar?.remove(); stopBuzz = null; };
+    const stop = () => { stopVibrate(); done(); };
+    const timer = setTimeout(done, buzzMs(m.p) + 300);
+    document.addEventListener("pointerdown", stop, true);
+    document.addEventListener("keydown", stop, true);
+    stopBuzz = stop;
+  }
+
   // ---------- incoming, polling, alerts ----------
   async function onRow(row) {
     if (S.processed.has(row.id)) return;
@@ -480,18 +561,21 @@ export function mountChat(root, ctx) {
       S.convs = new Map((await backend.conversations.list()).map((c) => [c.peer, c]));
     }
     const viewing = !S.hidden && S.open === peerId && !document.hidden;
+    const bz = !mine && row.kind === "buzz" && !S.blocked.has(peerId) ? await decode(row) : null;
+    if (bz?.kind === "buzz" && Date.now() - Date.parse(row.createdAt) < 30_000) receiveBuzz(bz);
     if (S.open === peerId && !S.hidden) {
       const m = await decode(row);
       if (m) addMsg(m, { animate: true });
       if (viewing) markSeen();
       updateBanner();
     }
-    if (!mine && !viewing && !S.blocked.has(peerId)) notify(peerId);
+    if (!mine && !viewing && !S.blocked.has(peerId)) notify(peerId, bz?.kind === "buzz" ? bz : null);
     renderList();
   }
 
-  function notify(peerId) {
+  function notify(peerId, bz) {
     const n = newsFor(peerId, set.topics[peerId]);
+    if (bz) n.vibrate = buzzMs(bz.p) > 3000 ? [300, 150, 300] : BUZZ[bz.p].ms;
     if (S.hidden || document.hidden) osNotify(n);
     if (!document.hidden) flash(n, peerId);
   }
@@ -507,6 +591,7 @@ export function mountChat(root, ctx) {
   async function osNotify(n) {
     if (!set.alerts || typeof Notification === "undefined" || Notification.permission !== "granted") return;
     const opts = { body: n.body, icon: "assets/icons/news.png", badge: "assets/icons/news.png", tag: "daybook", renotify: true };
+    if (n.vibrate) opts.vibrate = n.vibrate;
     try { if (swReg?.showNotification) await swReg.showNotification(n.title, opts); else new Notification(n.title, opts); } catch { /* ignore */ }
   }
 
@@ -578,14 +663,17 @@ export function mountChat(root, ctx) {
         h("div", { class: "opt-row" }, h("span", {}, "Your ID"), h("b", {}, S.username)),
         h("div", { class: "opt-keys" },
           key({ label: "Copy ID", kind: "cream", small: true, onClick: copyHandle }),
+          key({ label: "Invite a friend", ic: "send", kind: "sun", small: true, onClick: inviteFriend }),
           key({ label: "New ID", ic: "shuffle", kind: "cream", small: true, onClick: async () => { for (let i = 0; i < 6; i++) { const n = makeHandle(); try { await backend.profiles.setUsername(n); S.username = n; handleOut.textContent = n; profile.username = n; dlg.close(); toast(`Your new ID is ${n}. Tell your contacts.`); return; } catch (e) { if (e.code !== "username_taken") return toast("Couldn't change your ID.", { kind: "error" }); } } } })),
         h("div", { class: "opt-row" }, h("span", {}, "Hide messages older than"), vanish),
         toggle("Passphrase needed to peek", "peekPass"),
         toggle("Cover the screen when I leave this tab", "autoCover"),
         alerts,
+        toggle(canVibrate() ? "Vibrate when a friend buzzes" : "Shake the screen when a friend buzzes", "buzz"),
         h("p", { class: "opt-note" }, "Alerts work while Roost is open or in the background. Messages are deleted from the server after 6 months."),
         h("div", { class: "opt-head" }, "Blocked"), blockedList,
         h("div", { class: "opt-keys" },
+          supportItems().length ? key({ label: "Support Roost", kind: "sun", small: true, onClick: () => { dlg.close(); openSupport(); } }) : null,
           key({ label: "Sign out", kind: "cream", small: true, onClick: () => { dlg.close(); ctx.onSignOut({ forget: false }); } }),
           key({ label: "Sign out & forget this device", kind: "cream", small: true, onClick: () => { dlg.close(); ctx.onSignOut({ forget: true }); } }),
           key({ label: "Erase my account", kind: "coral", small: true, onClick: () => { dlg.close(); confirmErase(); } }))),
@@ -610,6 +698,6 @@ export function mountChat(root, ctx) {
     hide() { S.hidden = true; leaveThread(); roostEl.dataset.view = "list"; document.querySelectorAll(".news-flash").forEach((e) => e.remove()); },
     show() { S.hidden = false; document.body.dataset.view = "chat"; refreshMeta(); },
     openPeerForTest: openThread,
-    destroy() { unsub(); clearInterval(pollId); clearInterval(tickId); clearInterval(agoId); document.removeEventListener("visibilitychange", onVis); leaveThread(); root.replaceChildren(); },
+    destroy() { stopBuzz?.(); unsub(); clearInterval(pollId); clearInterval(tickId); clearInterval(agoId); document.removeEventListener("visibilitychange", onVis); leaveThread(); root.replaceChildren(); },
   };
 }

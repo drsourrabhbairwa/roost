@@ -15,6 +15,16 @@ export const CONFIG = {
     newsOutlet: "Daybook",   // name on news-style alerts. Use any made-up name, never a real outlet.
   },
 
+  // Optional "Support Roost" screen in Settings. Fill in any of these to show it; leave all
+  // empty to hide it. Links must start with https://. upi is a UPI ID such as name@bank.
+  donate: {
+    note: "Roost is free and has no ads. Donations pay for the server.",
+    upi: "",
+    kofi: "",            // https://ko-fi.com/yourname
+    buyMeACoffee: "",    // https://buymeacoffee.com/yourname
+    sponsors: "",        // https://github.com/sponsors/yourname
+  },
+
   // Voice notes are capped so a free database does not fill up with audio.
   maxVoiceSeconds: 45,
 
