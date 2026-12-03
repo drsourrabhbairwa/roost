@@ -28,11 +28,11 @@ jobs:
           mkdir _site
           cp -r index.html config.js sw.js manifest.webmanifest robots.txt css js assets vendor _site/
       - name: Connect the site to Supabase
-        # Set these under Settings -> Secrets and variables -> Actions -> Variables.
+        # Set these under Settings -> Secrets and variables -> Actions, as Variables (or Secrets).
         # Without them the site is built in DEMO mode, which is NOT secure.
         env:
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}
         run: node tools/inject-config.mjs _site/config.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
